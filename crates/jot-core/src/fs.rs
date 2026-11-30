@@ -96,10 +96,14 @@ fn stage(staged: &Path, bytes: &[u8]) -> Result<()> {
         .open(staged)
         .map_err(write_err)?;
 
-    file.write_all(bytes).map_err(write_err)?;
-    file.flush().map_err(write_err)?;
-    file.sync_all().map_err(write_err)?;
-    Ok(())
+    write_synced(&mut file, bytes).map_err(write_err)
+}
+
+/// Writes every byte and gets them onto stable storage.
+fn write_synced(file: &mut File, bytes: &[u8]) -> std::io::Result<()> {
+    file.write_all(bytes)?;
+    file.flush()?;
+    file.sync_all()
 }
 
 /// A staging filename no concurrent write will pick, and one that enumeration would skip even if
@@ -163,11 +167,7 @@ pub(crate) fn create_new_write(
         }
         Err(e) => return Err(CreateNewError::Io(e)),
     };
-    let written = file
-        .write_all(bytes)
-        .and_then(|()| file.flush())
-        .and_then(|()| file.sync_all());
-    if let Err(e) = written {
+    if let Err(e) = write_synced(&mut file, bytes) {
         drop(file);
         remove_best_effort(target);
         return Err(CreateNewError::Io(e));
@@ -215,7 +215,7 @@ pub(crate) fn md_entries(root: &Path) -> Result<Vec<MdEntry>> {
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        if name.starts_with('.') || !name.to_ascii_lowercase().ends_with(NOTE_EXTENSION) {
+        if !is_md_name(&name) {
             continue;
         }
         let stat = entry
@@ -230,6 +230,11 @@ pub(crate) fn md_entries(root: &Path) -> Result<Vec<MdEntry>> {
     }
     found.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(found)
+}
+
+/// Whether a file name is one enumeration lists: `*.md`, in any case, and not a dot-file.
+pub(crate) fn is_md_name(name: &str) -> bool {
+    !name.starts_with('.') && name.to_ascii_lowercase().ends_with(NOTE_EXTENSION)
 }
 
 /// Whether a directory entry is a directory, following symlinks.

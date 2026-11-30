@@ -150,10 +150,10 @@ impl Workspace {
         })?;
 
         let jot = root.join(JOT_DIR);
-        create_dir(&jot.join(TMP_DIR))?;
+        create_dir(&tmp_dir(&root))?;
         let gitignore = jot.join(".gitignore");
         if !gitignore.exists() {
-            fs::atomic_write(&gitignore, &jot.join(TMP_DIR), GITIGNORE.as_bytes())?;
+            fs::atomic_write(&gitignore, &tmp_dir(&root), GITIGNORE.as_bytes())?;
         }
 
         let index = Index::open(&jot.join(INDEX_FILE))?;
@@ -272,13 +272,7 @@ impl Workspace {
     ///
     /// [`Rejection::Settings`] naming what is broken.
     pub fn check_writable(&self) -> std::result::Result<(), Rejection> {
-        if self.snapshot.settings.is_writable() {
-            Ok(())
-        } else {
-            Err(Rejection::Settings {
-                errors: self.snapshot.settings.errors.clone(),
-            })
-        }
+        self.snapshot.settings.writable().map(|_| ())
     }
 
     /// [`action::decide`] against this workspace. Pure: nothing is written.
@@ -294,36 +288,21 @@ impl Workspace {
     pub fn execute(&mut self, plan: Plan) -> Outcome {
         if !matches!(plan.kind, PlanKind::Sync) {
             let now = SettingsFiles::read(&self.snapshot.root).digests;
-            if now.workspace_toml != plan.digests.workspace_toml {
-                return Outcome::Failed(Failure::SettingsChanged {
-                    file: SettingsFile::WorkspaceToml,
-                });
-            }
-            if now.schema_json != plan.digests.schema_json {
-                return Outcome::Failed(Failure::SettingsChanged {
-                    file: SettingsFile::SchemaJson,
-                });
+            if let Some(&file) = now.changed(&plan.digests).first() {
+                return Outcome::Failed(Failure::SettingsChanged { file });
             }
         }
+        let finished = |result: std::result::Result<Vec<Event>, Failure>| match result {
+            Ok(events) => Outcome::Done(events),
+            Err(failure) => Outcome::Failed(failure),
+        };
         let outcome = match plan.kind {
-            PlanKind::Sync => match self.scan() {
-                Ok(events) => Outcome::Done(events),
-                Err(e) => Outcome::Failed(failure_of(&e)),
-            },
-            PlanKind::Create { id, text } => match self.create(&id, &text) {
-                Ok(events) => Outcome::Done(events),
-                Err(f) => Outcome::Failed(f),
-            },
+            PlanKind::Sync => finished(self.scan().map_err(|e| failure_of(&e))),
+            PlanKind::Create { id, text } => finished(self.create(&id, &text)),
             PlanKind::Edit { id, expected, text } => {
-                match self.rewrite(&id, &expected, |_| Ok(text.clone())) {
-                    Ok(events) => Outcome::Done(events),
-                    Err(f) => Outcome::Failed(f),
-                }
+                finished(self.rewrite(&id, &expected, |_| Ok(text.clone())))
             }
-            PlanKind::Delete { id, expected } => match self.delete(&id, &expected) {
-                Ok(events) => Outcome::Done(events),
-                Err(f) => Outcome::Failed(f),
-            },
+            PlanKind::Delete { id, expected } => finished(self.delete(&id, &expected)),
             PlanKind::Batch {
                 kind,
                 steps,
@@ -365,17 +344,12 @@ impl Workspace {
             self.snapshot.settings = old_settings;
             return Outcome::Failed(failure_of(&e));
         }
-        let mut events = Vec::new();
-        if old_settings.digests.workspace_toml != self.snapshot.settings.digests.workspace_toml {
-            events.push(Event::SettingsChanged {
-                file: SettingsFile::WorkspaceToml,
-            });
-        }
-        if old_settings.digests.schema_json != self.snapshot.settings.digests.schema_json {
-            events.push(Event::SettingsChanged {
-                file: SettingsFile::SchemaJson,
-            });
-        }
+        let mut events: Vec<Event> = old_settings
+            .digests
+            .changed(&self.snapshot.settings.digests)
+            .into_iter()
+            .map(|file| Event::SettingsChanged { file })
+            .collect();
         let ids: BTreeSet<&NoteId> = old_notes.keys().chain(self.snapshot.notes.keys()).collect();
         for id in ids {
             match (old_notes.get(id), self.snapshot.notes.get(id)) {
@@ -448,12 +422,7 @@ impl Workspace {
     ///
     /// [`Rejection::Settings`] when writes are refused.
     pub fn template(&self) -> std::result::Result<String, Rejection> {
-        let Some(valid) = self.snapshot.settings.current.as_ref() else {
-            return Err(Rejection::Settings {
-                errors: self.snapshot.settings.errors.clone(),
-            });
-        };
-        action::template(valid, Utc::now())
+        action::template(self.snapshot.settings.writable()?, Utc::now())
             .map_err(|message| Rejection::Unrepresentable { message })
     }
 
@@ -506,22 +475,9 @@ impl Workspace {
         match fs::create_new_write(&path, text.as_bytes()) {
             Ok(()) => {}
             Err(CreateNewError::Exists) => return Err(Failure::Exists { id: id.clone() }),
-            Err(CreateNewError::Io(e)) => {
-                return Err(Failure::Io {
-                    path,
-                    message: e.to_string(),
-                });
-            }
+            Err(CreateNewError::Io(e)) => return Err(io_failure(path, e)),
         }
-        let record = record_of(
-            &self.snapshot.settings,
-            id.clone(),
-            text.as_bytes(),
-            stat(&path),
-        );
-        let events = note_events(None, &record);
-        self.commit(vec![record], Vec::new());
-        Ok(events)
+        Ok(self.wrote(id, &path, text, true))
     }
 
     /// Rewrites an existing note, if its file still hashes to `expected`. `text_for` gets the
@@ -533,40 +489,39 @@ impl Workspace {
         text_for: impl FnOnce(&[u8]) -> std::result::Result<String, Failure>,
     ) -> std::result::Result<Vec<Event>, Failure> {
         let path = self.note_path(id);
-        let bytes = read_note(id, &path)?;
-        if Hash::of(&bytes) != *expected {
-            return Err(Failure::Changed { id: id.clone() });
-        }
+        let bytes = read_expected(id, &path, expected)?;
         let text = text_for(&bytes)?;
         if text.as_bytes() == bytes.as_slice() {
             return Ok(Vec::new());
         }
-        let tmp = self.snapshot.root.join(JOT_DIR).join(TMP_DIR);
-        fs::atomic_write(&path, &tmp, text.as_bytes()).map_err(|e| Failure::Io {
-            path: path.clone(),
-            message: e.to_string(),
-        })?;
+        fs::atomic_write(&path, &tmp_dir(&self.snapshot.root), text.as_bytes())
+            .map_err(|e| io_failure(path.clone(), e))?;
+        Ok(self.wrote(id, &path, &text, false))
+    }
+
+    /// Records a note file core has just written, and returns what changed: against no note when
+    /// `is_new`, else against the note's record.
+    fn wrote(&mut self, id: &NoteId, path: &Path, text: &str, is_new: bool) -> Vec<Event> {
         let record = record_of(
             &self.snapshot.settings,
             id.clone(),
             text.as_bytes(),
-            stat(&path),
+            stat(path),
         );
-        let events = note_events(self.snapshot.notes.get(id), &record);
+        let old = if is_new {
+            None
+        } else {
+            self.snapshot.notes.get(id)
+        };
+        let events = note_events(old, &record);
         self.commit(vec![record], Vec::new());
-        Ok(events)
+        events
     }
 
     fn delete(&mut self, id: &NoteId, expected: &Hash) -> std::result::Result<Vec<Event>, Failure> {
         let path = self.note_path(id);
-        let bytes = read_note(id, &path)?;
-        if Hash::of(&bytes) != *expected {
-            return Err(Failure::Changed { id: id.clone() });
-        }
-        std::fs::remove_file(&path).map_err(|e| Failure::Io {
-            path: path.clone(),
-            message: e.to_string(),
-        })?;
+        read_expected(id, &path, expected)?;
+        std::fs::remove_file(&path).map_err(|e| io_failure(path.clone(), e))?;
         self.commit(Vec::new(), vec![id.clone()]);
         Ok(vec![Event::NoteDeleted { id: id.clone() }])
     }
@@ -587,10 +542,8 @@ impl Workspace {
             let fields = step.fields;
             let result = self.rewrite(&step.id, &step.expected, |bytes| {
                 let body = Document::parse_bytes(bytes).body;
-                action::rendered(&fields, &body).map_err(|rejection| Failure::Io {
-                    path: PathBuf::from(step.id.file_name()),
-                    message: rejection.to_string(),
-                })
+                action::rendered(&fields, &body)
+                    .map_err(|rejection| io_failure(PathBuf::from(step.id.file_name()), rejection))
             });
             match result {
                 Ok(step_events) => {
@@ -606,7 +559,7 @@ impl Workspace {
             && let Some(rewrite) = rewrite
         {
             let root = self.snapshot.root.clone();
-            let tmp = root.join(JOT_DIR).join(TMP_DIR);
+            let tmp = tmp_dir(&root);
             // `schema.json` first: a rerun after it lands sees `to` declared and finishes the
             // roles. See `action::rename`.
             for (name, text) in [
@@ -616,10 +569,7 @@ impl Workspace {
                 let Some(text) = text else { continue };
                 let path = root.join(name);
                 if let Err(e) = fs::atomic_write(&path, &tmp, text.as_bytes()) {
-                    settings_failure = Some(Failure::Io {
-                        path,
-                        message: e.to_string(),
-                    });
+                    settings_failure = Some(io_failure(path, e));
                     break;
                 }
             }
@@ -686,12 +636,11 @@ impl Workspace {
         let root = self.snapshot.root.clone();
         let previous = &self.snapshot.settings;
         let files = SettingsFiles::read(&root);
-        let toml_moved = files.digests.workspace_toml != previous.digests.workspace_toml;
-        let schema_moved = files.digests.schema_json != previous.digests.schema_json;
-        let recompute = toml_moved || schema_moved;
+        let moved = files.digests.changed(&previous.digests);
+        let schema_moved = moved.contains(&SettingsFile::SchemaJson);
+        let recompute = !moved.is_empty();
         let first = !previous.loaded;
 
-        let mut events = Vec::new();
         let settings = if recompute || first {
             let reuse = (!schema_moved && previous.loaded)
                 .then(|| {
@@ -705,16 +654,10 @@ impl Workspace {
         } else {
             previous.clone()
         };
-        if toml_moved {
-            events.push(Event::SettingsChanged {
-                file: SettingsFile::WorkspaceToml,
-            });
-        }
-        if schema_moved {
-            events.push(Event::SettingsChanged {
-                file: SettingsFile::SchemaJson,
-            });
-        }
+        let mut events: Vec<Event> = moved
+            .into_iter()
+            .map(|file| Event::SettingsChanged { file })
+            .collect();
 
         let mut seen: BTreeSet<NoteId> = BTreeSet::new();
         let mut strays: BTreeMap<String, Stray> = BTreeMap::new();
@@ -920,17 +863,35 @@ fn event_id(event: &Event) -> Option<&NoteId> {
     }
 }
 
-fn read_note(id: &NoteId, path: &Path) -> std::result::Result<Vec<u8>, Failure> {
-    std::fs::read(path).map_err(|e| {
+/// A note's bytes, if the file still hashes to `expected`.
+fn read_expected(
+    id: &NoteId,
+    path: &Path,
+    expected: &Hash,
+) -> std::result::Result<Vec<u8>, Failure> {
+    let bytes = std::fs::read(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             Failure::Gone { id: id.clone() }
         } else {
-            Failure::Io {
-                path: path.to_path_buf(),
-                message: e.to_string(),
-            }
+            io_failure(path.to_path_buf(), e)
         }
-    })
+    })?;
+    if Hash::of(&bytes) != *expected {
+        return Err(Failure::Changed { id: id.clone() });
+    }
+    Ok(bytes)
+}
+
+fn io_failure(path: PathBuf, error: impl std::fmt::Display) -> Failure {
+    Failure::Io {
+        path,
+        message: error.to_string(),
+    }
+}
+
+/// `.jot/tmp/`, where atomic writes stage.
+fn tmp_dir(root: &Path) -> PathBuf {
+    root.join(JOT_DIR).join(TMP_DIR)
 }
 
 fn failure_of(error: &Error) -> Failure {

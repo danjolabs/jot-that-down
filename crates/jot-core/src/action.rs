@@ -513,19 +513,19 @@ pub fn decide_at(
     if let Action::RenameField { from, to } = action {
         return rename(state, from, to).map(plan);
     }
-    let Some(valid) = state.settings.current.as_ref() else {
-        return Err(Rejection::Settings {
-            errors: state.settings.errors.clone(),
-        });
-    };
+    let valid = state.settings.writable()?;
     let schema = &valid.schema;
+    let record = |id: &NoteId| {
+        state
+            .notes
+            .get(id)
+            .ok_or_else(|| Rejection::NotFound { id: id.clone() })
+    };
 
     match action {
         Action::Sync | Action::RenameField { .. } => unreachable!("handled above"),
         Action::Create { fields, body } => {
-            let fields = creation_fields(valid, fields, now);
-            check(schema, &fields)?;
-            let text = rendered(&fields, body)?;
+            let text = written(schema, &creation_fields(valid, fields, now), body)?;
             let mut id = valid.format.mint();
             while state.notes.contains_key(&id) {
                 id = valid.format.mint();
@@ -538,29 +538,18 @@ pub fn decide_at(
             body,
             expected_hash,
         } => {
-            let record = state
-                .notes
-                .get(id)
-                .ok_or_else(|| Rejection::NotFound { id: id.clone() })?;
-            let fields = schema.ordered(fields);
-            check(schema, &fields)?;
-            let text = rendered(&fields, body)?;
+            let record = record(id)?;
+            let text = written(schema, &schema.ordered(fields), body)?;
             Ok(plan(PlanKind::Edit {
                 id: id.clone(),
                 expected: expected_hash.unwrap_or(record.hash),
                 text,
             }))
         }
-        Action::Delete { id } => {
-            let record = state
-                .notes
-                .get(id)
-                .ok_or_else(|| Rejection::NotFound { id: id.clone() })?;
-            Ok(plan(PlanKind::Delete {
-                id: id.clone(),
-                expected: record.hash,
-            }))
-        }
+        Action::Delete { id } => Ok(plan(PlanKind::Delete {
+            id: id.clone(),
+            expected: record(id)?.hash,
+        })),
         Action::FillField { key, value } => {
             let problems = schema.validate_value(key, value);
             if !problems.is_empty() {
@@ -653,13 +642,8 @@ fn rename(state: &Snapshot, from: &str, to: &str) -> Result<PlanKind, Rejection>
             }
             let raw = renamed_schema(current.raw(), from, to);
             let text = serde_json::to_string_pretty(&raw).unwrap_or_default() + "\n";
-            let compiled =
-                Schema::compile(raw, &schema_path).map_err(|message| Rejection::Settings {
-                    errors: vec![SettingsIssue {
-                        file: SettingsFile::SchemaJson,
-                        message,
-                    }],
-                })?;
+            let compiled = Schema::compile(raw, &schema_path)
+                .map_err(|message| broken(SettingsFile::SchemaJson, message))?;
             (Arc::new(compiled), Some(text))
         }
         (false, true) => (Arc::clone(current), None),
@@ -676,26 +660,16 @@ fn rename(state: &Snapshot, from: &str, to: &str) -> Result<PlanKind, Rejection>
     let target = target_settings(state, &target_roles, &target_schema)?;
     let workspace_toml = if remaps {
         Some(
-            settings::rename_role_key(toml_text, from, to).map_err(|message| {
-                Rejection::Settings {
-                    errors: vec![SettingsIssue {
-                        file: SettingsFile::WorkspaceToml,
-                        message,
-                    }],
-                }
-            })?,
+            settings::rename_role_key(toml_text, from, to)
+                .map_err(|message| broken(SettingsFile::WorkspaceToml, message))?,
         )
     } else {
         None
     };
 
-    let mut conflicts = Vec::new();
     let steps = batch(state, &target.schema, |fields| {
         if !fields.contains_key(from) {
             return None;
-        }
-        if fields.contains_key(to) {
-            conflicts.push(());
         }
         let mut after = Fields::new();
         for (key, value) in fields {
@@ -703,25 +677,24 @@ fn rename(state: &Snapshot, from: &str, to: &str) -> Result<PlanKind, Rejection>
             after.insert(key.to_string(), value.clone());
         }
         Some(after)
-    });
-    let steps = steps?;
+    })?;
+    let conflicts: Vec<(NoteId, Vec<Problem>)> = state
+        .notes
+        .values()
+        .filter(|r| r.fields.contains_key(from) && r.fields.contains_key(to))
+        .map(|r| {
+            (
+                r.id.clone(),
+                vec![Problem::new(
+                    Some(to),
+                    "rename",
+                    format!("the note has both `{from}` and `{to}`"),
+                )],
+            )
+        })
+        .collect();
     if !conflicts.is_empty() {
-        let notes = state
-            .notes
-            .values()
-            .filter(|r| r.fields.contains_key(from) && r.fields.contains_key(to))
-            .map(|r| {
-                (
-                    r.id.clone(),
-                    vec![Problem::new(
-                        Some(to),
-                        "rename",
-                        format!("the note has both `{from}` and `{to}`"),
-                    )],
-                )
-            })
-            .collect();
-        return Err(Rejection::NotesInvalid { notes });
+        return Err(Rejection::NotesInvalid { notes: conflicts });
     }
 
     let rewrite = SettingsRewrite {
@@ -735,6 +708,13 @@ fn rename(state: &Snapshot, from: &str, to: &str) -> Result<PlanKind, Rejection>
         steps,
         settings,
     })
+}
+
+/// A refusal over one broken settings file.
+fn broken(file: SettingsFile, message: String) -> Rejection {
+    Rejection::Settings {
+        errors: vec![SettingsIssue::new(file, message)],
+    }
 }
 
 /// `raw` with root `properties.from` renamed in place and `required` updated.
@@ -816,13 +796,13 @@ fn batch(
     }
 }
 
-fn check(schema: &Schema, fields: &Fields) -> Result<(), Rejection> {
+/// The text of a note with these fields and this body, if they satisfy `schema`.
+fn written(schema: &Schema, fields: &Fields, body: &str) -> Result<String, Rejection> {
     let problems = schema.validate(fields, &[]);
-    if problems.is_empty() {
-        Ok(())
-    } else {
-        Err(Rejection::Invalid { problems })
+    if !problems.is_empty() {
+        return Err(Rejection::Invalid { problems });
     }
+    rendered(fields, body)
 }
 
 /// Renders, and proves the text reads back as the same fields.

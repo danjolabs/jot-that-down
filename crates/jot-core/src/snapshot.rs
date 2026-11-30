@@ -286,11 +286,9 @@ impl Snapshot {
     /// Every note, in timeline order.
     #[must_use]
     pub fn list(&self) -> Listing {
-        self.listing(self.notes.values())
-    }
-
-    fn listing<'a>(&self, records: impl Iterator<Item = &'a Record>) -> Listing {
-        let mut rows: Vec<(Row, Option<DateTime<Utc>>)> = records
+        let mut rows: Vec<(Row, Option<DateTime<Utc>>)> = self
+            .notes
+            .values()
             .map(|r| {
                 let row = self.row_of(r);
                 let when = row.created_at.as_deref().and_then(sort_time);
