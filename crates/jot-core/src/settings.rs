@@ -1,5 +1,5 @@
 //! The two declarations at a workspace root: `workspace.toml` and `schema.json`, and the
-//! cross-file checks between them (`docs/plans/redesign.md`, "workspace.toml" to "Roles").
+//! cross-file checks between them.
 //!
 //! # What refuses what
 //!

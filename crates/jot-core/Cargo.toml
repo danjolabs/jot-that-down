@@ -20,7 +20,7 @@ uuid = { workspace = true }
 blake3 = "1.8"
 directories = "6.0.0"
 indexmap = { version = "2.14", features = ["serde"] }
-# JSON Schema validation of frontmatter (`docs/plans/redesign.md`). Default features off: they pull
+# JSON Schema validation of frontmatter. Default features off: they pull
 # in an HTTP client, and `$ref` is resolved from local files only, by a retriever in `settings.rs`.
 jsonschema = { version = "0.63", default-features = false }
 markdown = "1.0.0"
