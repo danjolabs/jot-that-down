@@ -17,8 +17,8 @@
 //! # Create-new write
 //!
 //! [`create_new_write`] is how a note comes into existence: `OpenOptions::create_new`, so the
-//! filesystem itself refuses a collision and an existing note is never overwritten
-//! (`docs/plans/redesign.md`, "Notes and ids"). It is not staged — a rename onto a path cannot be
+//! filesystem itself refuses a collision and an existing note is never overwritten.
+//! It is not staged — a rename onto a path cannot be
 //! made to fail when the path exists on every platform — so a failure part-way removes the file it
 //! created, which is safe precisely because `create_new` proved nobody else owned it.
 

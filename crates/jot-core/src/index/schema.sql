@@ -1,4 +1,4 @@
--- The index, as `docs/plans/redesign.md` specifies it. Everything here is derived from the files
+-- The index. Everything here is derived from the files
 -- at the workspace root and is disposable: delete `.jot/index.db`, rescan, same rows (except
 -- `mtime_ns`, which is not reproducible content).
 --

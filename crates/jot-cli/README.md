@@ -74,5 +74,4 @@ notes holding a key from `Snapshot::notes` to word its confirmation.
 ## Layout
 
 Four files, no folders. Tests: `tests/cli.rs` drives the built binary end to end with `assert_cmd`,
-including a scripted `$EDITOR` for the refused-buffer loop; the JSON shape it pins is specified in
-`docs/cli-json.md`.
+including a scripted `$EDITOR` for the refused-buffer loop, and pins the JSON shape.

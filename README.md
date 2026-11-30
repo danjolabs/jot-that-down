@@ -5,7 +5,7 @@ A personal capture tool over a flat folder of markdown files.
 Every note is a `<id>.md` file whose **filename is its identity**, and whose frontmatter is typed by
 the workspace's `schema.json` — like a database that works offline, where each file is both a page
 and a row. Meaning lives in that typed layer, not in folders, so a note never has to be filed
-before the thought is finished. See [`docs/plans/redesign.md`](docs/plans/redesign.md).
+before the thought is finished.
 
 The files are the truth. Everything else — the index, the caches, the views — is derived and
 disposable, and the workspace stays readable by any editor, greppable by any tool, and versionable
@@ -16,9 +16,8 @@ by git.
 **Usable from the command line.** `workspace.toml` and `schema.json`, strict writes, per-field
 problems on read, field commands, and an index keyed by id are built. The CLI is the only surface.
 
-The version is `0.0.<stage>-<letter>` while this is a prototype; see the versioning convention in
-[`docs/plans/overview.md`](docs/plans/overview.md). `jot --version` says which build is on your
-PATH. Nothing is published to crates.io at these versions.
+Releases follow [semantic versioning](https://semver.org) from 0.1.0, and are tagged `v<version>`.
+`jot --version` says which build is on your PATH. Nothing is published to crates.io.
 
 A command does not rescan the workspace: `(size, mtime_ns)` decides whether a file is worth opening
 and a blake3 hash decides whether to believe it, so a note nothing has touched is answered from the
@@ -117,8 +116,7 @@ name that matches two workspaces.
 **Delete is delete.** `jot remove` removes the file; there is no trash, and nothing cascades. Recovery
 is git's job, or the OS's.
 
-**`--json` on every read command**, with a documented stable shape — see
-[`docs/cli-json.md`](docs/cli-json.md).
+**`--json` on every read command**, with a stable shape.
 
 **An old-format vault** (`.jot/workspace.toml`, `<id>_<slug>.md`) is refused with a message saying
 what changed. There is no converter yet, and nothing is touched.
@@ -157,7 +155,7 @@ cargo test --workspace
 ```
 
 Core is tested against `tests/fixtures/workspace/` through its public API; the CLI with
-`assert_cmd`. How changes get made is in [`docs/plans/orchestration.md`](docs/plans/orchestration.md).
+`assert_cmd`.
 
 ### Dependencies
 
@@ -187,27 +185,18 @@ The YAML, TOML and time choices were deliberate; reopen them only with a reason:
 - **`chrono`** produces RFC 3339 at second precision in one call and has first-class local time,
   which `created_at`'s `date` fill needs.
 - **`toml`**, not `toml_edit`: jot writes `workspace.toml` only on `init` and `RenameField`, and
-  losing comments on a rename is documented in `redesign.md`. Add `toml_edit` if that changes.
+  losing its comments on a rename is accepted. Add `toml_edit` if that changes.
 
 **Two of the groupings in `Cargo.toml` are rules, not tidiness.**
 
 *Surfaces only* — `anyhow`, `clap`, `clap_complete` may not reach `jot-core`. `anyhow` is the
-binaries' error type by convention (`overview.md`), and a `clap` type in a core signature would
+binaries' error type by convention, and a `clap` type in a core signature would
 make the domain depend on how one surface happens to present it.
 
 *`serde_json` is the deliberate exception*, and sits with the core crates rather than the surface
-ones. Since the redesign it **is** part of `jot-core`'s public API: frontmatter is JSON once parsed,
+ones. It **is** part of `jot-core`'s public API: frontmatter is JSON once parsed,
 because `schema.json` validates JSON values, so `Fields` is a `serde_json::Map` and `Value` appears
 in `Action` and `Event`. A wrapper type would only restate it.
-
-## Documentation
-
-| | |
-| --- | --- |
-| [`docs/plans/overview.md`](docs/plans/overview.md) | Locked decisions, architecture, the core API. **Read first.** |
-| [`docs/plans/redesign.md`](docs/plans/redesign.md) | The detailed spec of the current design. |
-| [`docs/plans/orchestration.md`](docs/plans/orchestration.md) | How changes get made, and the gate. |
-| [`docs/cli-json.md`](docs/cli-json.md) | The `--json` contract and exit codes. |
 
 ## License
 

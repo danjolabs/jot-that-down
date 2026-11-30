@@ -1,6 +1,6 @@
 # jot-core
 
-The schema-first workspace engine (`docs/plans/redesign.md`). A workspace is a flat folder of
+The schema-first workspace engine. A workspace is a flat folder of
 markdown files whose frontmatter is typed by `schema.json`; the files are the source of truth and
 SQLite under `.jot/` is a derived, disposable index. Everything jot knows how to do lives here. The
 CLI calls this crate and never touches the filesystem or SQLite itself. A function a surface would

@@ -1,4 +1,4 @@
-# The schema-first workspace fixture for jot-core's tests (docs/plans/redesign.md).
+# The schema-first workspace fixture for jot-core's tests.
 # Tests copy this folder into a temporary directory before opening it; never open it in place.
 
 [id]

@@ -3,7 +3,7 @@
 //! # Two formats, one source
 //!
 //! Every read command can emit either, and both are built from the same [`jot_core`] values, so
-//! they cannot disagree about what a note is. The JSON shape is documented in `docs/cli-json.md`
+//! they cannot disagree about what a note is. That JSON shape is stable
 //! and is the thing that makes `jot` compose with `jq` and everything else.
 //!
 //! # Colour

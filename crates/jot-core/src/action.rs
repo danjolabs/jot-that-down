@@ -1,5 +1,4 @@
-//! Every mutation is an [`Action`], handled in two steps (`docs/plans/redesign.md`, "Actions and
-//! events"):
+//! Every mutation is an [`Action`], handled in two steps:
 //!
 //! ```text
 //! decide(&Snapshot, &Action) -> Result<Plan, Rejection>   pure: no IO, nothing written
@@ -488,7 +487,7 @@ impl Plan {
 ///
 /// # Errors
 ///
-/// The [`Rejection`] table in `docs/plans/redesign.md`.
+/// A [`Rejection`] saying why the action cannot be applied to `state`.
 pub fn decide(state: &Snapshot, action: &Action) -> Result<Plan, Rejection> {
     decide_at(state, action, Utc::now())
 }

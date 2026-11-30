@@ -6,28 +6,18 @@ index. Rust core (`jot-core`) and one surface, the `jot` CLI.
 
 ## Read first
 
-- `docs/plans/overview.md` — locked decisions, architecture, conventions
-- `docs/plans/redesign.md` — the detailed spec of the current design
-- `docs/plans/orchestration.md` — the workflow: a main agent, one background implementer, and your review
+- `README.md` — what jot does, the decisions behind it, and the dependency choices
+- `crates/jot-core/README.md` and `crates/jot-cli/README.md` — each crate's scope
 
-## Setup, once per clone
+## Gate
 
 ```sh
-git config core.hooksPath .githooks
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
 ```
 
-Git does not track `.git/hooks/`, so a clone does not inherit this and nothing warns you when it is
-missing — the hooks simply stop running.
-
-- **`pre-commit`** bumps `workspace.package.version`'s letter on any commit that changes what
-  `cargo build` produces, and leaves docs-only commits alone. See the Versioning bullet in
-  `overview.md` for what it will and will not decide.
-- **`post-commit`** compares the `jot` on your PATH with the version you just committed and tells
-  you when they differ. It does not install by default, because a hook replacing a binary on your
-  PATH is unwelcome the day you are bisecting. Opt in with `git config jot.autoInstall true`.
-
-Because the letter moves on every commit that changes the build, "installed ≠ committed" means
-exactly "your PATH is stale". To refresh by hand:
+To put the current build on your PATH:
 
 ```sh
 cargo install --path crates/jot-cli --locked
@@ -35,8 +25,10 @@ cargo install --path crates/jot-cli --locked
 
 ## Rules
 
-- Locked decisions in `overview.md` are locked. Found a good reason to revisit one? Stop and ask.
+- The design decisions in `README.md` are deliberate. Found a good reason to revisit one? Stop and
+  ask.
 - Surfaces never touch the filesystem or SQLite. Everything goes through `jot-core`.
+- `jot-core` is used as a git dependency by other projects. Call out every change to its public API.
 - Markdown files are the source of truth. The index is derived and disposable.
 - jot never writes a note that fails `schema.json`. Every write goes through core's one validator.
 - No cascading delete, no foreign keys.
@@ -52,4 +44,4 @@ cargo install --path crates/jot-cli --locked
 
   **`cargo` is the arbiter, not the language server.** rust-analyzer's diagnostics go stale during a
   wide refactor. Never conclude the tree is broken — or clean — from LSP diagnostics alone; the gate
-  in `orchestration.md` decides.
+  decides.

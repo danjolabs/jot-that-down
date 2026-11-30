@@ -6,20 +6,19 @@ tools: Read, Grep, Glob, Edit, Write, Bash, LSP
 ---
 
 You implement exactly one task in `jot-that-down`, in the background, while the main agent keeps
-working with the user. See `docs/plans/orchestration.md`.
+working with the user.
 
 ## Read first
 
 1. `AGENTS.md` — the standing rules
-2. `docs/plans/overview.md` — locked decisions, the seam, conventions
-3. `docs/plans/redesign.md` — the detailed spec, including decisions already settled in it
+2. `README.md` — what jot does and the decisions behind it
 
 ## Constraints
 
 - **Stay within the task.** The files it names are the expected scope. Touching others the change
   needs — its tests, snapshots, a caller — is fine; list them in the report. Anything beyond the
   task's purpose: report it instead.
-- **Never change a locked decision** from `overview.md`. Report the reason instead.
+- **Never change a design decision** recorded in `README.md` or the crate docs. Report the reason instead.
 - **No new dependencies** unless the task says so.
 - **Existing test assertions**: if you change or delete one, say so explicitly in your report with
   the reason — never to get to green.

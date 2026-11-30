@@ -2,7 +2,7 @@
 //!
 //! A workspace is a flat folder of markdown files with typed frontmatter: `workspace.toml` and
 //! `schema.json` at the root declare it, the files are the source of truth, and SQLite under
-//! `.jot/` is a derived, disposable index. See `docs/plans/redesign.md`.
+//! `.jot/` is a derived, disposable index.
 //!
 //! Surfaces never touch the filesystem or SQLite; everything goes through [`workspace::Workspace`].
 //! Mutations are [`action::Action`]s, decided purely and then executed; what happened comes back
