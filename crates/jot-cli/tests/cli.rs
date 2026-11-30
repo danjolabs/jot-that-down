@@ -60,25 +60,31 @@ impl Vault {
         cmd
     }
 
-    /// Run a command that must succeed; returns stdout.
-    fn jot(&self, args: &[&str]) -> String {
-        let output = self.cmd().args(args).assert().success();
-        String::from_utf8(output.get_output().stdout.clone()).unwrap()
+    /// [`Vault::cmd`], pointed at this workspace with `--workspace`.
+    fn at(&self) -> Command {
+        let mut cmd = self.cmd();
+        cmd.args(["--workspace", self.ws()]);
+        cmd
     }
 
-    /// Run a command against this workspace explicitly, with full ids.
+    /// Run a command that must succeed; returns stdout.
+    fn jot(&self, args: &[&str]) -> String {
+        text(&self.cmd().args(args).assert().success().get_output().stdout)
+    }
+
+    /// Run a command against this workspace; returns stdout.
+    fn stdout(&self, args: &[&str]) -> String {
+        text(&self.at().args(args).assert().success().get_output().stdout)
+    }
+
+    /// [`Vault::stdout`], with full ids.
     fn run(&self, args: &[&str]) -> String {
-        let mut full = vec!["--workspace", self.ws(), "--long"];
-        full.extend_from_slice(args);
-        self.jot(&full)
+        self.stdout(&[&["--long"], args].concat())
     }
 
     /// Run a command against this workspace; returns stderr.
     fn stderr(&self, args: &[&str]) -> String {
-        let mut full = vec!["--workspace", self.ws()];
-        full.extend_from_slice(args);
-        let output = self.cmd().args(&full).assert().success();
-        String::from_utf8(output.get_output().stderr.clone()).unwrap()
+        text(&self.at().args(args).assert().success().get_output().stderr)
     }
 
     /// Create a note and return its full id.
@@ -97,14 +103,9 @@ impl Vault {
 
     /// The exit code and stderr of a command expected to fail.
     fn fail(&self, args: &[&str]) -> (i32, String) {
-        let mut full = vec!["--workspace", self.ws()];
-        full.extend_from_slice(args);
-        let assert = self.cmd().args(&full).assert().failure();
+        let assert = self.at().args(args).assert().failure();
         let output = assert.get_output();
-        (
-            output.status.code().unwrap(),
-            String::from_utf8(output.stderr.clone()).unwrap(),
-        )
+        (output.status.code().unwrap(), text(&output.stderr))
     }
 
     fn code(&self, args: &[&str]) -> i32 {
@@ -284,7 +285,7 @@ fn an_old_format_workspace_is_refused_with_what_changed() {
         .failure();
     let output = assert.get_output();
     assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8(output.stderr.clone()).unwrap();
+    let stderr = text(&output.stderr);
     for expected in [
         "old format",
         "workspace.toml",
@@ -323,18 +324,18 @@ fn new_writes_a_file_named_exactly_by_the_id_it_prints() {
 fn a_piped_body_becomes_a_note_and_an_empty_one_writes_nothing() {
     let vault = Vault::new();
     let output = vault
-        .cmd()
-        .args(["--workspace", vault.ws(), "--long", "new", "-t", "piped"])
+        .at()
+        .args(["--long", "new", "-t", "piped"])
         .write_stdin("captured from a pipe")
         .assert()
         .success();
-    let id = String::from_utf8(output.get_output().stdout.clone()).unwrap();
+    let id = text(&output.get_output().stdout);
     let file = std::fs::read_to_string(vault.note_file(id.trim())).unwrap();
     assert!(file.contains("captured from a pipe"), "{file}");
 
     vault
-        .cmd()
-        .args(["--workspace", vault.ws(), "new"])
+        .at()
+        .args(["new"])
         .write_stdin("   \n\n")
         .assert()
         .success()
@@ -423,14 +424,14 @@ fn an_invalid_editor_buffer_is_refused_reopened_and_never_lost() {
         "---\ntitle: typed in the editor\ncreated_at: yesterday\n---\n\nwords worth keeping\n";
     let editor = ScriptedEditor::new(&vault.path().join("editor"), typed);
     let assert = vault
-        .cmd()
+        .at()
         .env("EDITOR", &editor.program)
-        .args(["--workspace", vault.ws(), "edit", &id])
+        .args(["edit", &id])
         .assert()
         .failure();
     let output = assert.get_output();
     assert_eq!(output.status.code(), Some(1));
-    let stderr = String::from_utf8(output.stderr.clone()).unwrap();
+    let stderr = text(&output.stderr);
 
     let reopened = editor.seen();
     assert!(
@@ -549,12 +550,8 @@ fn check_lists_problems_and_strays_and_exits_five_only_for_problems() {
     vault.new_note(&["-t", "fine"]);
     std::fs::write(vault.path().join("README.md"), "not a note\n").unwrap();
 
-    let assert = vault
-        .cmd()
-        .args(["--workspace", vault.ws(), "check"])
-        .assert()
-        .success();
-    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let assert = vault.at().args(["check"]).assert().success();
+    let stdout = text(&assert.get_output().stdout);
     assert!(
         stdout.contains("stray  README.md"),
         "a stray alone does not fail:\n{stdout}"
@@ -565,13 +562,9 @@ fn check_lists_problems_and_strays_and_exits_five_only_for_problems() {
         "---\ncreated_at: yesterday\n---\n",
     )
     .unwrap();
-    let assert = vault
-        .cmd()
-        .args(["--workspace", vault.ws(), "check"])
-        .assert()
-        .failure();
+    let assert = vault.at().args(["check"]).assert().failure();
     assert_eq!(assert.get_output().status.code(), Some(5));
-    let stdout = String::from_utf8(assert.get_output().stdout.clone()).unwrap();
+    let stdout = text(&assert.get_output().stdout);
     assert!(stdout.contains("`created_at` (format)"), "{stdout}");
 }
 
@@ -581,8 +574,8 @@ fn rm_confirms_and_declining_keeps_the_note() {
     let id = vault.new_note(&["-t", "keep me"]);
 
     vault
-        .cmd()
-        .args(["--workspace", vault.ws(), "rm", &id])
+        .at()
+        .args(["rm", &id])
         .write_stdin("n\n")
         .assert()
         .success()
@@ -590,8 +583,8 @@ fn rm_confirms_and_declining_keeps_the_note() {
     assert!(vault.note_file(&id).exists());
 
     vault
-        .cmd()
-        .args(["--workspace", vault.ws(), "rm", &id])
+        .at()
+        .args(["rm", &id])
         .write_stdin("y\n")
         .assert()
         .success();
@@ -696,7 +689,7 @@ fn a_printed_short_id_can_always_be_handed_straight_back() {
     for i in 0..12 {
         vault.new_note(&["-t", &format!("note {i}")]);
     }
-    let listing = vault.jot(&["--workspace", vault.ws(), "ls"]);
+    let listing = vault.stdout(&["ls"]);
     let shorts: Vec<&str> = listing
         .lines()
         .filter_map(|line| line.split_whitespace().next())
@@ -708,11 +701,7 @@ fn a_printed_short_id_can_always_be_handed_straight_back() {
             .unwrap_or_else(|| panic!("`{short}` is not head...tail"));
         assert_eq!(head.len(), 4, "`{short}`");
         assert!(tail.len() >= 4, "`{short}`'s tail is under the floor");
-        vault
-            .cmd()
-            .args(["--workspace", vault.ws(), "show", short])
-            .assert()
-            .success();
+        vault.at().args(["show", short]).assert().success();
     }
 }
 
@@ -792,14 +781,10 @@ fn json_output_is_clean_even_when_a_warning_is_printed() {
     vault.new_note(&["-t", "t", "-m", "fine"]);
     std::fs::write(vault.path().join("README.md"), "not a note\n").unwrap();
 
-    let output = vault
-        .cmd()
-        .args(["--workspace", vault.ws(), "--json", "ls"])
-        .assert()
-        .success();
-    let stdout = String::from_utf8(output.get_output().stdout.clone()).unwrap();
+    let output = vault.at().args(["--json", "ls"]).assert().success();
+    let stdout = text(&output.get_output().stdout);
     serde_json::from_str::<Value>(&stdout).expect("stdout is still valid JSON");
-    let stderr = String::from_utf8(output.get_output().stderr.clone()).unwrap();
+    let stderr = text(&output.get_output().stderr);
     assert!(stderr.contains("stray"), "the stray is reported: {stderr}");
 }
 
@@ -836,6 +821,11 @@ fn current(vault: &Vault) -> Value {
         .find(|entry| entry["current"] == true)
         .expect("a current workspace")
         .clone()
+}
+
+/// Command output as text.
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.to_vec()).unwrap()
 }
 
 /// How many `*.md` files are in the workspace root.
