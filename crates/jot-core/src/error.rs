@@ -60,14 +60,6 @@ pub enum Error {
         source: std::io::Error,
     },
 
-    /// A file could not be removed.
-    #[error("cannot remove `{path}`: {source}")]
-    Remove {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
-
     /// A settings file is not valid UTF-8.
     #[error("`{path}` is not valid UTF-8")]
     NotUtf8 { path: PathBuf },
@@ -96,10 +88,6 @@ pub enum Error {
     /// `workspace.toml` is broken. Refuses to open the workspace, naming the error.
     #[error("`{path}` is broken: {message}")]
     WorkspaceToml { path: PathBuf, message: String },
-
-    /// A settings file could not be emitted.
-    #[error("cannot serialize `{path}`: {message}")]
-    SettingsSerialize { path: PathBuf, message: String },
 
     // ----------------------------------------------------------------- registry
     /// The OS config directory could not be located, so the registry has no home.
@@ -147,13 +135,11 @@ impl Error {
             | Error::Write { path, .. }
             | Error::CreateDir { path, .. }
             | Error::ReadDir { path, .. }
-            | Error::Remove { path, .. }
             | Error::NotUtf8 { path }
             | Error::NotAWorkspace { path }
             | Error::OldFormat { path }
             | Error::WorkspaceExists { path }
             | Error::WorkspaceToml { path, .. }
-            | Error::SettingsSerialize { path, .. }
             | Error::RegistryUnreadable { path, .. }
             | Error::RegistryCorrupt { path, .. }
             | Error::RegistrySerialize { path, .. }
