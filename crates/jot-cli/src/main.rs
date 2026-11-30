@@ -67,6 +67,14 @@ impl Exit {
             code: EXIT_NOT_FOUND,
         }
     }
+
+    /// Several things matched: `listing` names them.
+    fn ambiguous(listing: String) -> Exit {
+        Exit {
+            error: anyhow!(listing),
+            code: EXIT_AMBIGUOUS,
+        }
+    }
 }
 
 impl From<anyhow::Error> for Exit {
@@ -78,6 +86,12 @@ impl From<anyhow::Error> for Exit {
 impl From<jot_core::Error> for Exit {
     fn from(error: jot_core::Error) -> Exit {
         Exit::runtime(error.into())
+    }
+}
+
+impl From<Rejection> for Exit {
+    fn from(rejection: Rejection) -> Exit {
+        Exit::runtime(refusal(&rejection))
     }
 }
 
@@ -300,10 +314,7 @@ impl WorkspaceSelector {
                     listing.push_str(&format!("  {}\n", entry.path().display()));
                 }
                 listing.push_str("hint: select one by its path");
-                Err(Exit {
-                    error: anyhow!(listing),
-                    code: EXIT_AMBIGUOUS,
-                })
+                Err(Exit::ambiguous(listing))
             }
         }
     }
@@ -454,10 +465,7 @@ fn resolve(workspace: &Workspace, prefix: &str) -> Result<NoteId, Exit> {
                 listing.push_str(&format!("  {}  {}\n", row.id, row.display_title()));
             }
             listing.push_str("hint: use more characters, or the full id");
-            Err(Exit {
-                error: anyhow!(listing),
-                code: EXIT_AMBIGUOUS,
-            })
+            Err(Exit::ambiguous(listing))
         }
     }
 }
@@ -511,7 +519,7 @@ fn refusal(rejection: &Rejection) -> anyhow::Error {
 fn done(outcome: Outcome) -> Result<Vec<Event>, Exit> {
     match outcome {
         Outcome::Done(events) => Ok(events),
-        Outcome::Rejected(rejection) => Err(Exit::runtime(refusal(&rejection))),
+        Outcome::Rejected(rejection) => Err(rejection.into()),
         Outcome::Failed(failure) => Err(Exit::runtime(anyhow!("{failure}"))),
         Outcome::Partial { .. } => Err(Exit::runtime(anyhow!(
             "only part of the change was applied; run it again"
@@ -537,12 +545,45 @@ fn verdict(outcome: Outcome) -> Verdict<Vec<Event>> {
     }
 }
 
-/// The id an outcome created.
-fn created(events: &[Event]) -> Option<&NoteId> {
-    events.iter().find_map(|event| match event {
-        Event::NoteCreated { id } => Some(id),
-        _ => None,
-    })
+/// After a create: the new note, reported as [`report_note`] does.
+fn report_created(
+    workspace: &Workspace,
+    events: &[Event],
+    cli: &Cli,
+    style: &Style,
+) -> Result<(), Exit> {
+    let id = events
+        .iter()
+        .find_map(|event| match event {
+            Event::NoteCreated { id } => Some(id),
+            _ => None,
+        })
+        .context("core created no note")?;
+    report_note(workspace, id, cli, style)
+}
+
+/// `-t` and `--set`, applied to `fields`.
+fn assign(
+    workspace: &Workspace,
+    fields: &mut Fields,
+    title: Option<&str>,
+    set: &[Assignment],
+) -> Result<(), Exit> {
+    if let Some(title) = title {
+        fields.insert(title_key(workspace)?, Value::String(title.to_owned()));
+    }
+    for (key, value) in set {
+        fields.insert(key.clone(), value.clone());
+    }
+    Ok(())
+}
+
+/// A note's title as listed, or nothing when it is gone.
+fn title_of(workspace: &Workspace, id: &NoteId) -> String {
+    workspace
+        .row(id)
+        .map(|row| row.display_title().to_owned())
+        .unwrap_or_default()
 }
 
 /// After a write: the id on stdout, or the whole note as JSON.
@@ -571,12 +612,7 @@ fn load(workspace: &Workspace, id: &NoteId) -> Result<(jot_core::Note, jot_core:
 /// `jot new` — the capture path, and the one that has to be fast.
 fn new(workspace: &mut Workspace, args: &NewArgs, cli: &Cli, style: &Style) -> Result<(), Exit> {
     let mut fields = Fields::new();
-    if let Some(title) = &args.title {
-        fields.insert(title_key(workspace)?, Value::String(title.clone()));
-    }
-    for (key, value) in &args.set {
-        fields.insert(key.clone(), value.clone());
-    }
+    assign(workspace, &mut fields, args.title.as_deref(), &args.set)?;
 
     // The input paths, in priority order: an explicit `-m`, then a pipe, then — only when nothing
     // was given at all — the editor. A field given on the command line is a capture already: a
@@ -593,20 +629,15 @@ fn new(workspace: &mut Workspace, args: &NewArgs, cli: &Cli, style: &Style) -> R
     }
 
     let events = done(workspace.apply(Action::Create { fields, body }))?;
-    let id = created(&events).cloned().context("core created no note")?;
-    report_note(workspace, &id, cli, style)
+    report_created(workspace, &events, cli, style)
 }
 
 /// `jot new` with nothing given: `$EDITOR` on the workspace's template, until it is valid.
 fn new_in_editor(workspace: &mut Workspace, cli: &Cli, style: &Style) -> Result<(), Exit> {
     // Before the editor opens, not after: finding out the settings are broken once the note is
     // typed would be the worst moment to.
-    workspace
-        .check_writable()
-        .map_err(|r| Exit::runtime(refusal(&r)))?;
-    let seed = workspace
-        .template()
-        .map_err(|r| Exit::runtime(refusal(&r)))?;
+    workspace.check_writable()?;
+    let seed = workspace.template()?;
     // Empty keys are placeholders, and core drops them on read-back, so they are not "typed".
     let given = |doc: &Document| -> Fields {
         let mut fields = doc.fields.clone();
@@ -631,10 +662,7 @@ fn new_in_editor(workspace: &mut Workspace, cli: &Cli, style: &Style) -> Result<
         }
     })?;
     match composed {
-        Composed::Done(Some(events)) => {
-            let id = created(&events).cloned().context("core created no note")?;
-            report_note(workspace, &id, cli, style)
-        }
+        Composed::Done(Some(events)) => report_created(workspace, &events, cli, style),
         Composed::Done(None) | Composed::Untouched => {
             eprintln!("jot: nothing typed, nothing written");
             Ok(())
@@ -701,12 +729,7 @@ fn edit(workspace: &mut Workspace, args: &EditArgs, cli: &Cli, style: &Style) ->
             )));
         }
         let mut fields = note.fields.clone();
-        if let Some(title) = &args.title {
-            fields.insert(title_key(workspace)?, Value::String(title.clone()));
-        }
-        for (key, value) in &args.set {
-            fields.insert(key.clone(), value.clone());
-        }
+        assign(workspace, &mut fields, args.title.as_deref(), &args.set)?;
         for key in &args.unset {
             if fields.shift_remove(key).is_none() {
                 eprintln!("jot: `{key}` is not set on this note");
@@ -720,9 +743,7 @@ fn edit(workspace: &mut Workspace, args: &EditArgs, cli: &Cli, style: &Style) ->
             expected_hash: Some(note.hash),
         }))?
     } else {
-        workspace
-            .check_writable()
-            .map_err(|r| Exit::runtime(refusal(&r)))?;
+        workspace.check_writable()?;
         // The hash of the bytes the editor starts from, so a file changed underneath it is a
         // refused write rather than a silent overwrite.
         let expected = note.hash;
@@ -748,10 +769,7 @@ fn edit(workspace: &mut Workspace, args: &EditArgs, cli: &Cli, style: &Style) ->
 /// `jot rm` — deletes the file, so it confirms.
 fn remove(workspace: &mut Workspace, args: &RemoveArgs, style: &Style) -> Result<(), Exit> {
     let id = resolve(workspace, &args.id)?;
-    let title = workspace
-        .row(&id)
-        .map(|row| row.display_title().to_owned())
-        .unwrap_or_default();
+    let title = title_of(workspace, &id);
     if !args.yes
         && !confirm(&format!(
             "permanently delete {} ({title})? jot keeps no copy",
@@ -808,9 +826,7 @@ fn field(workspace: &mut Workspace, command: &FieldCommand, style: &Style) -> Re
         ),
     };
 
-    let plan = workspace
-        .decide(&action)
-        .map_err(|r| Exit::runtime(refusal(&r)))?;
+    let plan = workspace.decide(&action)?;
     if plan.is_noop() {
         eprintln!("jot: nothing to do — no note needs it");
         return Ok(());
@@ -823,11 +839,7 @@ fn field(workspace: &mut Workspace, command: &FieldCommand, style: &Style) -> Re
                 eprintln!("jot: {what} in {}", output::count(*total, "note"));
             }
             Event::NoteChanged { id, .. } => {
-                let title = workspace
-                    .row(id)
-                    .map(|row| row.display_title().to_owned())
-                    .unwrap_or_default();
-                println!("{}  {title}", style.show(id));
+                println!("{}  {}", style.show(id), title_of(workspace, id));
             }
             Event::SettingsChanged { file } => eprintln!("jot: updated {}", file.file_name()),
             Event::BatchFinished { applied, .. } => {
@@ -837,25 +849,22 @@ fn field(workspace: &mut Workspace, command: &FieldCommand, style: &Style) -> Re
         }
     }
 
-    match outcome {
-        Outcome::Done(_) => Ok(()),
-        Outcome::Rejected(rejection) => Err(Exit::runtime(refusal(&rejection))),
-        Outcome::Failed(failure) => Err(Exit::runtime(anyhow!("{failure}"))),
-        Outcome::Partial {
-            failed, settings, ..
-        } => {
-            for (id, failure) in &failed {
-                eprintln!("jot: {} failed: {failure}", style.show(id));
-            }
-            if let Some(failure) = settings {
-                eprintln!("jot: the settings were not updated: {failure}");
-            }
-            // Every batch step is idempotent, so a rerun picks up exactly where this stopped.
-            Err(Exit::runtime(anyhow!(
-                "the change was only partly applied; run the same command again to finish it"
-            )))
+    if let Outcome::Partial {
+        failed, settings, ..
+    } = &outcome
+    {
+        for (id, failure) in failed {
+            eprintln!("jot: {} failed: {failure}", style.show(id));
         }
+        if let Some(failure) = settings {
+            eprintln!("jot: the settings were not updated: {failure}");
+        }
+        // Every batch step is idempotent, so a rerun picks up exactly where this stopped.
+        return Err(Exit::runtime(anyhow!(
+            "the change was only partly applied; run the same command again to finish it"
+        )));
     }
+    done(outcome).map(|_| ())
 }
 
 /// `jot check` — exits 5 when a note has problems or the settings are broken. Strays are listed
@@ -868,6 +877,7 @@ fn check(workspace: &Workspace, cli: &Cli, style: &Style) -> Result<(), Exit> {
         .filter_map(|(id, problems)| workspace.row(&id).map(|row| (row, problems)))
         .collect();
     let strays = workspace.strays();
+    let clean = problems.is_empty() && settings.errors().is_empty();
 
     if cli.json {
         emit(&json!({
@@ -886,12 +896,12 @@ fn check(workspace: &Workspace, cli: &Cli, style: &Style) -> Result<(), Exit> {
     } else {
         // Settings errors were already printed on the way in, by `Context::open`.
         print!("{}", output::check(&problems, &strays, style));
-        if problems.is_empty() && settings.errors().is_empty() {
+        if clean {
             eprintln!("jot: no problems");
         }
     }
 
-    if problems.is_empty() && settings.errors().is_empty() {
+    if clean {
         Ok(())
     } else {
         Err(Exit {
@@ -965,13 +975,7 @@ fn workspaces(command: &WsCommand, cli: &Cli, style: &Style) -> Result<(), Exit>
 
         WsCommand::Remove(selector) => {
             let entry = selector.resolve(&registry)?.clone();
-            let was_current = is_current(&registry, &entry);
-            registry.remove(entry.path());
-            // `Registry::remove` leaves a dangling `current` alone, which is right for a library;
-            // the surface is what has to notice, or the next bare `jot new` has nowhere to go.
-            if was_current {
-                registry.clear_current();
-            }
+            unregister(&mut registry, &entry);
             context::save_registry(&registry)?;
             eprintln!("jot: unregistered `{}`", entry.name());
             // Said every time: `remove` is about the *registry*, and someone typing it after
@@ -999,10 +1003,7 @@ fn workspaces(command: &WsCommand, cli: &Cli, style: &Style) -> Result<(), Exit>
                 return Ok(());
             }
             for entry in &stale {
-                if is_current(&registry, entry) {
-                    registry.clear_current();
-                }
-                registry.remove(entry.path());
+                unregister(&mut registry, entry);
             }
             context::save_registry(&registry)?;
             eprintln!("jot: pruned {}", output::count(stale.len(), "workspace"));
@@ -1018,6 +1019,17 @@ fn is_current(registry: &Registry, entry: &Entry) -> bool {
         .current()
         .and_then(|current| registry.get(current))
         .is_some_and(|current| current.path() == entry.path())
+}
+
+/// Remove `entry` from the registry, clearing `current` if it was the one.
+///
+/// `Registry::remove` leaves a dangling `current` alone, which is right for a library; the surface
+/// is what has to notice, or the next bare `jot new` has nowhere to go.
+fn unregister(registry: &mut Registry, entry: &Entry) {
+    if is_current(registry, entry) {
+        registry.clear_current();
+    }
+    registry.remove(entry.path());
 }
 
 /// Add a workspace to the registry and make it current — you named it, so it is the one you meant

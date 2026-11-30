@@ -100,22 +100,14 @@ impl Context {
 
     fn resolve(flag: Option<&Path>) -> Result<Context> {
         if let Some(path) = flag {
-            let workspace = Workspace::open(path)
-                .map_err(|e| opening(e, format!("--workspace `{}`", path.display())))?;
-            return Ok(Context {
-                workspace,
-                source: Source::Flag,
-            });
+            let what = format!("--workspace `{}`", path.display());
+            return Context::open_at(path, what, Source::Flag);
         }
 
         if let Some(path) = std::env::var_os(ENV_VAR).filter(|value| !value.is_empty()) {
             let path = PathBuf::from(path);
-            let workspace = Workspace::open(&path)
-                .map_err(|e| opening(e, format!("{ENV_VAR}=`{}`", path.display())))?;
-            return Ok(Context {
-                workspace,
-                source: Source::Env,
-            });
+            let what = format!("{ENV_VAR}=`{}`", path.display());
+            return Context::open_at(&path, what, Source::Env);
         }
 
         let cwd = std::env::current_dir().context("cannot read the working directory")?;
@@ -139,16 +131,14 @@ impl Context {
                  hint: run `jot ws new <path>` to make one, or `jot ws use <path>` to pick one"
             )
         })?;
-        let workspace = Workspace::open(current).map_err(|e| {
-            opening(
-                e,
-                format!("the registry's current workspace `{}`", current.display()),
-            )
-        })?;
-        Ok(Context {
-            workspace,
-            source: Source::Registry,
-        })
+        let what = format!("the registry's current workspace `{}`", current.display());
+        Context::open_at(current, what, Source::Registry)
+    }
+
+    /// Opens the workspace at `path`, which `source` chose; `what` names it in an error.
+    fn open_at(path: &Path, what: String, source: Source) -> Result<Context> {
+        let workspace = Workspace::open(path).map_err(|e| opening(e, what))?;
+        Ok(Context { workspace, source })
     }
 }
 
