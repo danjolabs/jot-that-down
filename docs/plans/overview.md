@@ -3,9 +3,6 @@
 Read this file first. The detailed spec is [`redesign.md`](redesign.md); this file holds the locked
 decisions, the architecture, and the conventions every change assumes.
 
-Rewritten on 2026-11-23 for the schema-first redesign. The micro-blog model it replaced (replies,
-quotes, threads, trash, slugs, a TUI) is history: see [Stages](#stages) for where that history lives.
-
 ## The product in one paragraph
 
 A workspace is a **flat folder of markdown files**, and the folder is a meaningful unit by itself.
@@ -18,7 +15,7 @@ truth; SQLite is a derived, disposable index. `jot-core` is the engine that owns
 
 ## Locked decisions
 
-Settled with the user on 2026-11-23. Stages and tasks assume these without re-arguing them; a reason
+Settled with the user on 2026-11-23. Tasks assume these without re-arguing them; a reason
 to revisit one is a question for the user.
 
 | Area | Decision |
@@ -42,11 +39,11 @@ to revisit one is a question for the user.
 | Broken settings | Checked lazily at write time: that write is refused. Reads keep the roles of the last valid settings, kept in `index_meta`. |
 | Actions and events | Every mutation is an `Action`, decided purely against the snapshot, then executed. A refused action is a `Rejection` (nothing attempted); an IO refusal is a `Failure`. Events are facts emitted after success, in memory only, never a log. Reads are plain queries. |
 | External changes | The watcher says only "something changed"; `Sync` diffs the files against the index and produces precise events. jot's own writes are not reported twice. |
-| Delete | Removes the file. No trash, no relations, nothing cascades. |
-| Links between notes | None. No relations, no `[[id]]` body links, no backlinks: a note relates to others only through what its fields say. Dropped 2026-11-23. |
+| Delete | Removes the file. No trash; nothing cascades. Recovery is git's or the OS's job. |
+| Links between notes | None: no relations, no `[[id]]` body links, no backlinks. A note relates to others only through what its fields say. |
 | Registry | `workspaces.toml` in the OS config dir, keyed by canonical absolute path. `name` is optional. |
-| CLI scope | `new`, `list`, `show`, `edit`, `remove`, `field`, `check`, `workspace`, `completions`. `search`, `links` and `index` were dropped 2026-11-23; the index rebuilds itself when `.jot/index.db` is deleted. |
-| Surfaces | The CLI only. The TUI was removed; the desktop plan stays deferred ([`todo/desktop.md`](todo/desktop.md)), and a shared GUI is expected to live outside this repository ([`docs/conversation/ecosystem-and-storage-split.md`](../conversation/ecosystem-and-storage-split.md)). |
+| CLI scope | `new`, `list`, `show`, `edit`, `remove`, `field`, `check`, `workspace`, `completions`. No `search`, `links` or `index` command; the index rebuilds itself when `.jot/index.db` is deleted. |
+| Surfaces | The CLI only. A GUI is expected to live outside this repository, as a separate project built on `jot-core`. |
 | Stack | Rust; `clap` for the CLI. |
 
 ## Architecture
@@ -117,20 +114,7 @@ impl Workspace {
 [`redesign.md`](redesign.md). Reads answer from the in-memory snapshot and are not `Result`, except
 `get`, which re-reads the file.
 
-## Stages
-
-The numbered stages 1–6 built the micro-blog model this redesign replaced. Their docs in
-[`stages/`](stages) and the run logs in `docs/runs/` are **history, not spec**: read one for why
-something was done, never for what to do. Stage 6 (polish) and stage 7 (the schema tail) are
-superseded by [`redesign.md`](redesign.md), which also absorbs what was left of stage 7.
-
-Work from here is planned against `redesign.md`. The next stage has not been numbered.
-
-### Deferred
-
-| Plan | Why |
-| --- | --- |
-| [Desktop](todo/desktop.md) | Unscheduled, not cancelled. Written for the old model; a GUI shared with sibling projects is expected to live outside this repository. |
+## Workflow
 
 [`orchestration.md`](orchestration.md) covers how work gets done: a main agent, one background
 implementer, Codex review on request, and your review before anything is committed.
@@ -149,8 +133,7 @@ implementer, Codex review on request, and your review before anything is committ
   minor stay `0.0`: **the patch is the stage number** and the **letter is a revision within that
   stage**. The plain `0.0.<stage>` with no letter is the *sealed* stage, because semver orders a
   prerelease before its release. Nothing is published to crates.io at these versions; they exist
-  so `jot --version` says which build is on your PATH. The redesign landed at `0.0.6-j`; the next
-  stage number is set by hand when that stage is named.
+  so `jot --version` says which build is on your PATH. The stage number is set by hand.
 
   **The letter is bumped by a git hook.** `.githooks/pre-commit` moves it on any commit that changes
   what `cargo build` produces and leaves docs-only commits alone. It decides only the letter: the
@@ -159,9 +142,8 @@ implementer, Codex review on request, and your review before anything is committ
   `git config core.hooksPath .githooks` once (see `AGENTS.md`). Escape hatch:
   `JOT_SKIP_VERSION_BUMP=1 git commit …`.
 
-  `.githooks/post-commit` compares the `jot` on your PATH with the version just committed and says
-  when they differ; `git config jot.autoInstall true` makes it install. Together, "installed ≠
-  committed" means exactly "your PATH is stale".
+  `.githooks/post-commit` reports when the `jot` on your PATH differs from the version just
+  committed (`AGENTS.md`).
 - **Paths in the index** — relative to the workspace root, forward slashes.
 - **Tests** — one `tests/fixtures/workspace/` for core. Add to it, never fork it. `assert_cmd` for
   the CLI. A test earns its place by guarding a decision or a failure mode a reader would not spot.
@@ -181,7 +163,7 @@ implementer, Codex review on request, and your review before anything is committ
 | Risk | Mitigation |
 | --- | --- |
 | SQLite in a synced folder corrupts | `.jot/.gitignore` excludes everything; `.jot/` should be excluded from cloud sync. The index being disposable is the real protection. |
-| Windows atomic rename over an existing file | Verified in stage 1: `std::fs::rename` replaces an existing target (`fs.rs`'s `std_rename_replaces_an_existing_file_on_this_platform`). A locked or read-only target still fails, and leaves the target intact. |
+| Windows atomic rename over an existing file | Verified: `std::fs::rename` replaces an existing target (`fs.rs`'s `std_rename_replaces_an_existing_file_on_this_platform`). A locked or read-only target still fails, and leaves the target intact. |
 | External edits desync the index | Every command syncs first. `(size, mtime_ns)` fast path, blake3 hash on mismatch. An edit carries the hash it was based on, so a file changed in between fails rather than being clobbered. |
 | `schema.json` reordered by a formatter | JSON gives key order no meaning, so another tool may reorder `properties`. The schema stays valid; only jot's key order changes. Documented, not prevented. |
 | Scope creep into an Obsidian clone | Tags, a graph view, full-text search and collections are not planned. |

@@ -3,8 +3,7 @@
 `jot` — the command-line surface, and the only binary in the workspace. It parses arguments, chooses
 a workspace, calls `jot-core`, and formats what comes back. It contains **no domain logic**: every
 write is a core `Action`, every answer a core query, and whether a note is valid is core's to say.
-`main.rs`'s module docs state the rule; the crate is small enough (about 2.1k lines against core's
-6.7k) that the rule is visible in the shape.
+`main.rs`'s module docs state the rule.
 
 ## Module dependency graph
 
@@ -39,12 +38,12 @@ done
 
 ## Every edge, exactly
 
-| Module | Lines | Depends on | Core it names | What it answers |
-| --- | ---: | --- | --- | --- |
-| `context` | 216 | — | `registry` `workspace` `Error` | Which workspace this command acts on, and *which rule chose it* — flag, then `JOT_WORKSPACE`, then discovery, then the registry's current. `--verbose` prints the reason. Prints settings warnings and errors, and turns an old-format refusal into a message with a hint. Owns `JOT_REGISTRY`. |
-| `editor` | 263 | — | — | The `$EDITOR` loop: scratch file, `$VISUAL` then `$EDITOR`; a refused buffer is reopened with the reasons as `# jot:` comments, and every way out that did not write keeps the draft and prints its path. Every `std::fs` call in the crate is here, and none touches the workspace. |
-| `output` | 382 | — | `registry` `snapshot` and the root re-exports | Rendering. Human format and `--json` are built from the same core values, so they cannot disagree; colour is off when stdout is not a tty or `NO_COLOR` is set, and never carries meaning alone. |
-| `main.rs` | 1094 | `context` `editor` `output` | `registry` `snapshot` and the root re-exports | The clap tree, the dispatch, outcome handling, and the exit codes. |
+| Module | Depends on | Core it names | What it answers |
+| --- | --- | --- | --- |
+| `context` | — | `registry` `workspace` `Error` | Which workspace this command acts on, and *which rule chose it* — flag, then `JOT_WORKSPACE`, then discovery, then the registry's current. `--verbose` prints the reason. Prints settings warnings and errors, and turns an old-format refusal into a message with a hint. Owns `JOT_REGISTRY`. |
+| `editor` | — | — | The `$EDITOR` loop: scratch file, `$VISUAL` then `$EDITOR`; a refused buffer is reopened with the reasons as `# jot:` comments, and every way out that did not write keeps the draft and prints its path. Every `std::fs` call in the crate is here, and none touches the workspace. |
+| `output` | — | `registry` `snapshot` and the root re-exports | Rendering. Human format and `--json` are built from the same core values, so they cannot disagree; colour is off when stdout is not a tty or `NO_COLOR` is set, and never carries meaning alone. |
+| `main.rs` | `context` `editor` `output` | `registry` `snapshot` and the root re-exports | The clap tree, the dispatch, outcome handling, and the exit codes. |
 
 ## What the surface is
 

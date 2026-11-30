@@ -3,7 +3,8 @@
 The schema-first workspace engine (`docs/plans/redesign.md`). A workspace is a flat folder of
 markdown files whose frontmatter is typed by `schema.json`; the files are the source of truth and
 SQLite under `.jot/` is a derived, disposable index. Everything jot knows how to do lives here. The
-CLI calls this crate and never touches the filesystem or SQLite itself.
+CLI calls this crate and never touches the filesystem or SQLite itself. A function a surface would
+write that another surface would want too belongs here.
 
 ```text
 my-notes/

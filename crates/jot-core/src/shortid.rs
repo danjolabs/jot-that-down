@@ -10,7 +10,7 @@
 //!
 //! * **Every short id resolves.** [`parse`] reads `head...tail` (and `head…tail`) back, and
 //!   `Workspace::resolve` matches ids that start with the head and end with the tail. Anything
-//!   without an ellipsis is a prefix, as before, so a full id always works.
+//!   without an ellipsis is a prefix, so a full id always works.
 //! * **The width is a property of the set, not of the id.** It changes when something is added,
 //!   so it is a display convenience only and never enters machine-readable output.
 

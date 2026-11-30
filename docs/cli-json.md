@@ -2,8 +2,7 @@
 
 The machine-readable output shape. This is the contract that makes `jot` compose with `jq` and
 everything else; treat a change to it the way you would treat a change to a database schema. The
-shapes below are those of the schema-first workspace ([`plans/redesign.md`](plans/redesign.md));
-the thread, trash and slug fields of the earlier format are gone.
+design behind these shapes is [`plans/redesign.md`](plans/redesign.md).
 
 ## Rules that hold everywhere
 

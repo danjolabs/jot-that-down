@@ -11,8 +11,8 @@
 //! ```
 //!
 //! A workspace is a directory containing `workspace.toml`; [`Workspace::discover`] walks up for
-//! one. A directory with `.jot/workspace.toml` and no root `workspace.toml` is the format before
-//! the redesign, and is refused with [`Error::OldFormat`].
+//! one. A directory with `.jot/workspace.toml` and no root `workspace.toml` is the old format,
+//! and is refused with [`Error::OldFormat`].
 //!
 //! # Mutations
 //!
@@ -61,11 +61,9 @@ const GITIGNORE: &str = "\
 /// A note read in full.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Note {
-    /// The note.
     pub id: NoteId,
     /// Frontmatter, in schema order.
     pub fields: Fields,
-    /// The body.
     pub body: String,
     /// The file exactly as it is on disk — what an `$EDITOR` buffer starts from.
     pub text: String,
