@@ -1,7 +1,7 @@
 # Redesign — a schema-first workspace engine
 
-Settled in conversation with the user on 2026-11-23. `overview.md` was rewritten against this
-document; where the two disagree, this one wins and `overview.md` is the one to fix. The decisions below were taken by the user and are as locked as the ones they replace.
+Settled with the user on 2026-11-23. Where this document and `overview.md` disagree, this one wins
+and `overview.md` is the one to fix. The decisions below were taken by the user and are locked.
 
 ## The product, restated
 
@@ -12,24 +12,20 @@ both a page and a row.
 
 - **Files are the source of truth.** SQLite is a derived, disposable index.
 - **`jot-core` is the engine.** It owns every rule; surfaces only call it.
-- **One surface: the CLI.** The TUI is dropped. The desktop plan stays deferred.
+- **One surface: the CLI.**
 
-## What is removed
+## What the design leaves out
 
-| Removed | Why |
+| Not in the design | Why |
 | --- | --- |
-| `jot-tui` crate, `jot tui` | User decision: CLI only |
-| Relations: `relation:reply_to`, `relation:quote_to`, threads, `Thread`/`Segment`/`TreeNode`, `Ref`'s trashed-parent states, `jot thread` | Relations are dropped from the schema |
-| Trash: `.jot/.trash/`, `trash`/`restore`/`purge`, `State::Trashed` | Existed so dangling relations had a target. Delete removes the file. Recovery is git's or the OS's job |
-| Slugs: `<id>_<slug>.md` | The filename is exactly `<id>.md` |
-| `created_at` decoded from the UUIDv7 | The id is an opaque identity only |
-| `[[schema.frontmatter]]` in `workspace.toml`, `text`/`multitext` types | Replaced by `schema.json` + `[roles]` |
-| `workspace.toml`'s `schema_version`, `[workspace] id`, `name` | Version compatibility is jot's job; the registry keys by path |
-| Unknown frontmatter keys preserved by jot's choice | `schema.json` decides via `additionalProperties` |
+| A TUI or GUI in this repository | User decision: CLI only |
+| Relations, threads, `[[id]]` links | A note relates to others only through its fields |
+| Trash | Delete removes the file. Recovery is git's or the OS's job |
+| Slugs in filenames | The filename is exactly `<id>.md` |
+| Meaning decoded from the id | The id is an opaque identity only |
+| A format version in `workspace.toml`, a workspace id or name | Compatibility is jot's job; the registry keys by path |
+| jot choosing to keep unknown frontmatter keys | `schema.json` decides via `additionalProperties` |
 | Advisory-only validation | jot's own writes are strict (below) |
-
-**Kept:** the `(size, mtime_ns)` + blake3 sync fast path, atomic writes, the watcher (redesigned as an
-event source), short ids (now `head...tail`, see below), the registry.
 
 ## Folder layout
 
@@ -148,7 +144,7 @@ has not chosen a `document:edited_at` role.
 
 ## Actions and events
 
-Every mutation is an **action** handled in two steps (settled in the fork thread):
+Every mutation is an **action** handled in two steps:
 
 ```rust
 fn decide(state: &Snapshot, action: &Action) -> Result<Plan, Rejection>;      // pure, no IO
@@ -279,25 +275,18 @@ name = "notes"
 ## CLI
 
 Commands map onto actions and queries: `new`, `list`/`ls`, `show`, `edit`, `remove`/`rm` (deletes,
-confirms), `field fill|remove|rename`, `check`, `workspace`/`ws`, `completions`. `--json` stays on
+confirms), `field fill|remove|rename`, `check`, `workspace`/`ws`, `completions`. `--json` is on
 every read.
-
-Removed with the redesign: `thread`, `restore`, `purge`, `trash`, `tui`. Removed after it
-(2026-11-23, by the user): `search`, `links`, `index status|rebuild`, and `ls -n`.
 
 ## Calls made during the core rewrite
 
-Made by the implementer where this spec was silent. Each stands until the user says otherwise; the
-first two are the ones most worth a look.
+Made where this spec was silent. Each stands until the user says otherwise.
 
 - **Batches are all-or-nothing on validity.** If any note a `FillField`/`RemoveField`/`RenameField`
   touches would fail the schema afterwards — or already has conversion problems — the whole batch is
   `Rejected` (`NotesInvalid`, naming the notes). An already-invalid note therefore blocks a rename
   until fixed by hand. The softer "a write may not add problems" would break the write guarantee.
-- ~~**The default `schema.json` requires only `created_at`**, not `title`, so a body-only quick
-  capture still works.~~ Reversed by the user on 2026-11-24: the default requires `title` and
-  `created_at`, as the example above always did. `jot new -m <body>` without `-t` is refused.
-- `Outcome` gained `Failed(Failure)` for single-note actions and `Sync`; `Partial` carries
+- `Outcome` also has `Failed(Failure)` for single-note actions and `Sync`; `Partial` carries
   `settings: Option<Failure>` for a `RenameField` whose settings rewrite failed after the notes.
 - `RenameField` rewrites notes, then `schema.json` (pretty-printed — its formatting is lost), then
   `workspace.toml` (comments are lost — the `toml` crate does not keep them). It decides against the
@@ -318,9 +307,9 @@ first two are the ones most worth a look.
   suppressed so the fact isn't reported twice); core tags (`!!str`) apply, custom tags are problems;
   writes use LF and drop comments. Problem `rule` is the JSON Schema keyword, or one of `yaml`,
   `frontmatter`, `key`, `duplicate-key`, `tag`, `number`, `utf8`.
-- `open` creates `.jot/tmp` and `.jot/.gitignore` (`*`). Index `user_version` 2; any other version is
-  dropped and rebuilt.
-- Registry: `last_opened` dropped; `name` written only when set.
+- `open` creates `.jot/tmp` and `.jot/.gitignore` (`*`). The index's `user_version` is `index::VERSION`
+  (3); any other version is dropped and rebuilt.
+- The registry writes `name` only when it is set.
 
 ## Decided on 2026-11-24, during review
 
@@ -329,7 +318,8 @@ first two are the ones most worth a look.
   shortest-unique *prefix* grew past ten characters exactly when notes were written together.
   `resolve` reads `head...tail` (or `head…tail`, either side may be empty) as "starts with, ends
   with"; anything without an ellipsis is still a prefix.
-- **The default `schema.json` requires `title`** as well as `created_at` (above).
+- **The default `schema.json` requires `title`** as well as `created_at`, so `jot new -m <body>`
+  without `-t` is refused.
 - **`jot new`'s template lists every declared key**, in schema order: filled where creation fills
   it (`default`, `document:created_at`), empty otherwise, each with a YAML comment saying `required`
   and an `enum`'s values (`status: # seed | growing | done`). `Action::create_from_text` drops keys
@@ -339,10 +329,6 @@ first two are the ones most worth a look.
 ## Open — not decided by the user
 
 - `document:edited_at` as a role, versus mtime in the index (default: mtime).
-- ~~Whether `[[id]]` body links stay.~~ Dropped by the user on 2026-11-23, in core as well as the
-  CLI: no link extraction, no `links` table, no backlinks. The index format moved to version 3.
 - Ordering with no `document:created_at` (default: mtime, labelled).
 - Upgrading an existing old-format vault (`.jot/workspace.toml`, `<id>_slug.md`). Not built; an
   old vault is detected and refused with a message saying what changed.
-- ~~`jot-acceptance` suites for stages 1b and 4.~~ Deleted with the old fixtures, by the user's
-  decision; the CLI and core integration tests cover the new model.

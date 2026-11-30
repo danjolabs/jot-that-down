@@ -13,10 +13,8 @@ by git.
 
 ## Status
 
-**Usable from the command line.** The schema-first redesign
-([`docs/plans/redesign.md`](docs/plans/redesign.md)) is built: `workspace.toml` and `schema.json`,
-strict writes, per-field problems on read, field commands, and an index keyed by id. The terminal
-browser from the earlier micro-blog design was removed, and the desktop app stays deferred.
+**Usable from the command line.** `workspace.toml` and `schema.json`, strict writes, per-field
+problems on read, field commands, and an index keyed by id are built. The CLI is the only surface.
 
 The version is `0.0.<stage>-<letter>` while this is a prototype; see the versioning convention in
 [`docs/plans/overview.md`](docs/plans/overview.md). `jot --version` says which build is on your
@@ -181,9 +179,15 @@ gain a minor release.
 | `thiserror` | The error taxonomy in `jot-core`. `anyhow` is for the binary; the two never swap. |
 | `uuid` | `v7` for note ids. |
 
-The YAML, TOML and time choices were settled in
-[`docs/runs/stage1/yaml-crate.md`](docs/runs/stage1/yaml-crate.md); read it before changing any of
-them.
+The YAML, TOML and time choices were deliberate; reopen them only with a reason:
+
+- **`yaml_serde`** is the maintained continuation of `serde_yaml` under the `yaml` GitHub
+  organisation, chosen over `saphyr` (pre-0.1 at the time) for serde support and strictness on
+  malformed input.
+- **`chrono`** produces RFC 3339 at second precision in one call and has first-class local time,
+  which `created_at`'s `date` fill needs.
+- **`toml`**, not `toml_edit`: jot writes `workspace.toml` only on `init` and `RenameField`, and
+  losing comments on a rename is documented in `redesign.md`. Add `toml_edit` if that changes.
 
 **Two of the groupings in `Cargo.toml` are rules, not tidiness.**
 
@@ -202,9 +206,7 @@ in `Action` and `Event`. A wrapper type would only restate it.
 | --- | --- |
 | [`docs/plans/overview.md`](docs/plans/overview.md) | Locked decisions, architecture, the core API. **Read first.** |
 | [`docs/plans/redesign.md`](docs/plans/redesign.md) | The detailed spec of the current design. |
-| [`docs/plans/stages/stage<N>.md`](docs/plans/stages) | The stages that built the earlier micro-blog design. History, not spec. |
-| [`docs/plans/todo/`](docs/plans/todo) | Plans that left the numbered stages. Deferred, not cancelled. |
-| [`docs/runs/`](docs/runs) | What each run actually did, what it found, what it cost. |
+| [`docs/plans/orchestration.md`](docs/plans/orchestration.md) | How changes get made, and the gate. |
 | [`docs/cli-json.md`](docs/cli-json.md) | The `--json` contract and exit codes. |
 
 ## License

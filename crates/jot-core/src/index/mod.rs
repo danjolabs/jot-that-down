@@ -29,7 +29,8 @@ use crate::problem::Problem;
 use crate::settings::Schema;
 use crate::snapshot::{Hash, Record, Stray, sort_time};
 
-/// The index format this build writes. 1 was the pre-redesign index; 2 had a `links` table.
+/// The index format this build writes; bump it when `schema.sql` changes. `DROP` also names
+/// tables that only earlier formats had.
 pub(crate) const VERSION: i64 = 3;
 
 const SCHEMA: &str = include_str!("schema.sql");

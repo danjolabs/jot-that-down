@@ -23,9 +23,8 @@ use crate::error::{Error, Result};
 /// How long the debouncer waits for quiet before reporting a change.
 ///
 /// An external sync client rewriting a few hundred notes produces a burst, and the point of the
-/// debounce is that a burst costs one `sync()` rather than hundreds. 200 ms is comfortably below
-/// the "within a second" this stage promises while being longer than any single editor's
-/// write-truncate-rename dance.
+/// debounce is that a burst costs one `sync()` rather than hundreds. 200 ms is well under a second
+/// while being longer than any single editor's write-truncate-rename dance.
 pub const DEBOUNCE: Duration = Duration::from_millis(200);
 
 /// Something in the workspace changed: run `Action::Sync`. Coalesced, and deliberately without a

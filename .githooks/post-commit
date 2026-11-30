@@ -12,8 +12,8 @@
 # Why it notifies rather than installs, by default
 # ------------------------------------------------
 # Installing writes outside the repository, to `~/.cargo/bin`. A hook that silently replaces a
-# binary on your PATH as a side effect of `git commit` is the kind of helpfulness you curse at
-# 2am when you are bisecting. The check is deterministic; the install is your call.
+# binary on your PATH as a side effect of `git commit` is unwelcome the day you are bisecting.
+# The check is deterministic; the install is your call.
 #
 # Opt in with:
 #     git config jot.autoInstall true

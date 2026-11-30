@@ -6,9 +6,8 @@
 # ---------------
 # `overview.md` fixes the scheme as `0.0.<stage>-<letter>`, and says why: a dogfooded
 # `jot --version` should tell you which build is on your PATH. That only works if the letter
-# actually moves when the binary does — and relying on whoever is committing to remember is exactly
-# how it stops being true. It had already drifted: stage 5 was four commits old while the workspace
-# still said `0.0.4-a`.
+# actually moves when the binary does, and relying on whoever is committing to remember is exactly
+# how it stops being true.
 #
 # So this is a git hook rather than an editor or agent hook. It fires for every `git commit` in this
 # repository, by any tool and any person, which is the only sense of "deterministic" worth having.
@@ -58,8 +57,7 @@ fi
 # Idempotence. Without this an amend bumps a second time, and a deliberate stage bump gets a letter
 # stapled onto it. If the staged version already differs from HEAD's, that was a decision — leave it.
 # `|| true` is load-bearing: under `set -e`, a grep that matches nothing returns 1 and kills the
-# hook, which git reports as a *failed commit* with no message. That bug bit during development and
-# is invisible from the outside — `git commit` simply does nothing.
+# hook, which git reports as a *failed commit* with no message.
 version_of() {
     grep -m1 '^version = ' <<< "$1" 2>/dev/null | sed 's/^version = "\(.*\)"/\1/' || true
 }
@@ -94,7 +92,7 @@ fi
 base="${BASH_REMATCH[1]}"
 letter="${BASH_REMATCH[2]}"
 
-# a -> b, z -> aa. Bash's ++ on a string does exactly this and wraps the way we want.
+# a -> b, z -> aa: Perl's string increment wraps the way we want.
 next=$(perl -e '
     my $s = shift;
     $s++;            # "a"->"b", "z"->"aa", "az"->"ba"

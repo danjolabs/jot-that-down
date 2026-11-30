@@ -2,7 +2,7 @@
 //!
 //! # Why this is its own module
 //!
-//! `stage3.md` names it: **a note captured into the wrong workspace is quietly lost.** It is the
+//! **A note captured into the wrong workspace is quietly lost.** It is the
 //! worst bug this surface can have, because nothing reports it — the command succeeds, prints an
 //! id, and the note is somewhere you will not look. Every other CLI failure is loud.
 //!
@@ -20,7 +20,7 @@ pub const ENV_VAR: &str = "JOT_WORKSPACE";
 
 /// The environment variable that moves the workspace registry somewhere else.
 ///
-/// The escape hatch `registry::default_path`'s own documentation anticipates. Two uses:
+/// Two uses:
 ///
 /// * **Tests.** `default_path` resolves through `directories`, which on Windows reads
 ///   `FOLDERID_RoamingAppData` through `SHGetKnownFolderPath` — a syscall, not an environment

@@ -4,10 +4,6 @@ How work gets done in this repo: one main agent, one implementer subagent, and y
 stays with you while the implementer works in the background, so a turn of implementation never
 blocks the conversation.
 
-This replaced the lead / implementers / Codex loop on 2026-10-25. The heavier harness used for
-stages 1–6 (planner, integrator, verifier, scribe, wave plans, run artifacts) was dropped on
-2026-09-28; `docs/runs/` keeps its history.
-
 ## Roles
 
 - **Main agent** — the session you talk to. Runs on the smartest model available: Fable, falling
@@ -76,8 +72,8 @@ These outlive any harness; they are in `AGENTS.md` and repeated in the implement
 
 - Locked decisions in `overview.md` are locked. A reason to revisit one is a question for the user.
 - Surfaces never touch the filesystem or SQLite. Worth a grep before relaying:
-  `rusqlite|std::fs` under `crates/jot-cli` should return only the `editor.rs` lines named in
-  `crates/README.md`.
+  `rusqlite|std::fs` under `crates/jot-cli/src` should return only `editor.rs`'s scratch-file calls
+  (five today), which live in the OS temp directory, outside any workspace.
 - jot never writes a note that fails the schema; every write goes through core's validator.
 - Changing or deleting an existing test assertion must be called out in the report and in the
   relay, never done quietly to get to green.

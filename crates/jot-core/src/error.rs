@@ -69,8 +69,8 @@ pub enum Error {
     #[error("`{path}` is not a jot workspace: no `workspace.toml`")]
     NotAWorkspace { path: PathBuf },
 
-    /// The path holds a workspace in the format before the schema-first redesign:
-    /// `.jot/workspace.toml`, and no `workspace.toml` at the root.
+    /// The path holds an old-format workspace: `.jot/workspace.toml`, and no `workspace.toml` at
+    /// the root.
     #[error(
         "`{path}` is a jot workspace in the old format (`.jot/workspace.toml`, `<id>_<slug>.md`, `[[schema.frontmatter]]`). The format changed: a workspace is now a folder with `workspace.toml` and `schema.json` at its root. This version of jot cannot open the old format, and there is no converter yet"
     )]

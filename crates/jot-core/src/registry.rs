@@ -11,7 +11,7 @@
 //!
 //! # Keyed by canonical path
 //!
-//! A workspace carries no id of its own any more, so the registry keys by **canonical absolute
+//! A workspace carries no id of its own, so the registry keys by **canonical absolute
 //! path**: `.` and `..` and symlinks resolved, compared case-insensitively on Windows. `name` is
 //! optional and defaults to the folder name. A moved folder leaves a stale entry, reported as
 //! missing and never removed automatically.

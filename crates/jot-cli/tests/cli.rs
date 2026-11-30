@@ -411,7 +411,7 @@ fn edit_changes_one_field_and_keeps_the_body_and_an_undeclared_key() {
     );
 }
 
-/// The rule the redesign makes the CLI keep: jot never writes a note that fails the schema, and
+/// jot never writes a note that fails the schema, and
 /// never loses what was typed. The buffer is refused, reopened on the same text with the reasons
 /// in it, and when the editor is quit without saving the draft is kept and its path printed.
 #[test]

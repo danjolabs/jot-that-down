@@ -292,7 +292,6 @@ mod tests {
 
     /// Makes `target` impossible to replace by a rename while leaving it readable, so that
     /// `atomic_write` gets all the way through staging and `fsync` and then fails at the rename.
-    /// This is the failure injection dispatch.md §U4 scopes "interrupted" to.
     ///
     /// * Windows — a read-only destination makes `MoveFileExW(MOVEFILE_REPLACE_EXISTING)` fail.
     /// * Unix — replacing a directory entry needs write permission on the *containing* directory,
@@ -353,8 +352,6 @@ mod tests {
 
     /// The platform assumption the whole module rests on, tested directly rather than through
     /// `atomic_write`, so that a failure points at the platform instead of at our code.
-    /// `overview.md` claims this fails on Windows; if that ever becomes true again, this is the
-    /// test that says so.
     #[test]
     fn std_rename_replaces_an_existing_file_on_this_platform() {
         let f = Fixture::new();
@@ -404,8 +401,8 @@ mod tests {
         );
     }
 
-    /// Text-mode translation on Windows would turn `\n` into `\r\n` and silently break the
-    /// byte-identical round-trip gate for every note ever written on this platform.
+    /// Text-mode translation on Windows would turn `\n` into `\r\n` and silently rewrite every
+    /// note written on this platform.
     #[test]
     fn atomic_write_is_byte_exact_and_never_translates_line_endings() {
         let f = Fixture::new();
@@ -431,7 +428,7 @@ mod tests {
     }
 
     /// Catches a writer that leaks one temp file per write — a vault that fills `.jot/tmp/`
-    /// forever. Necessary, and nowhere near sufficient for §U4 (see the interruption test).
+    /// forever.
     #[test]
     fn atomic_write_leaves_no_debris_in_the_staging_directory() {
         let f = Fixture::new();
@@ -446,8 +443,8 @@ mod tests {
         );
     }
 
-    /// Anti-vacuity, and the discriminator the acceptance suite also uses: a writer that ignored
-    /// `tmp_dir` and opened the target directly would pass every other test in this module,
+    /// A writer that ignored `tmp_dir` and opened the target directly would pass every other test
+    /// in this module,
     /// including the interruption test. Handing it a `tmp_dir` that is a *file* makes staging
     /// there impossible, and unlike a missing directory it cannot be defensibly created.
     #[test]
@@ -482,7 +479,7 @@ mod tests {
         assert!(staging.is_dir());
     }
 
-    /// **dispatch.md §U4.** A failure injected between staging and rename must leave the target
+    /// A failure injected between staging and rename must leave the target
     /// byte-identical. The assertion is on the *target's contents* — asserting only that the temp
     /// file was cleaned up does not satisfy this criterion.
     ///
@@ -517,7 +514,7 @@ mod tests {
     }
 
     /// The secondary property of the same failure, kept separate so it can never be mistaken for
-    /// the §U4 assertion above: the staged file does not survive a failed write.
+    /// the assertion above: the staged file does not survive a failed write.
     #[test]
     fn a_failed_rename_cleans_up_its_staged_file() {
         let f = Fixture::new();
