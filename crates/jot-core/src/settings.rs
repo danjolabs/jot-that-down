@@ -32,6 +32,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::action::Rejection;
 use crate::document::Fields;
 use crate::id::IdFormat;
 use crate::problem::Problem;
@@ -71,7 +72,7 @@ pub struct SettingsIssue {
 }
 
 impl SettingsIssue {
-    fn new(file: SettingsFile, message: impl Into<String>) -> SettingsIssue {
+    pub(crate) fn new(file: SettingsFile, message: impl Into<String>) -> SettingsIssue {
         SettingsIssue {
             file,
             message: message.into(),
@@ -153,11 +154,6 @@ impl Roles {
             .collect()
     }
 }
-
-static NO_ROLES: Roles = Roles {
-    title: None,
-    created_at: None,
-};
 
 // =============================================================================================
 // workspace.toml
@@ -652,6 +648,20 @@ pub(crate) struct Digests {
     pub(crate) schema_json: String,
 }
 
+impl Digests {
+    /// The files whose digest differs from `other`'s, `workspace.toml` first.
+    pub(crate) fn changed(&self, other: &Digests) -> Vec<SettingsFile> {
+        let mut out = Vec::new();
+        if self.workspace_toml != other.workspace_toml {
+            out.push(SettingsFile::WorkspaceToml);
+        }
+        if self.schema_json != other.schema_json {
+            out.push(SettingsFile::SchemaJson);
+        }
+        out
+    }
+}
+
 /// The settings files' bytes, as read once per sync.
 pub(crate) struct SettingsFiles {
     pub(crate) toml: Result<String, String>,
@@ -717,10 +727,7 @@ impl Settings {
         Settings {
             format: last_valid.as_ref().map(|v| v.format).unwrap_or_default(),
             current: None,
-            roles: last_valid
-                .as_ref()
-                .map(|v| v.roles.clone())
-                .unwrap_or_default(),
+            roles: roles_of(last_valid.as_ref()),
             schema: last_valid.as_ref().map(|v| Arc::clone(&v.schema)),
             last_valid,
             errors: Vec::new(),
@@ -743,21 +750,13 @@ impl Settings {
     ) -> Settings {
         let mut errors = Vec::new();
         let mut warnings = Vec::new();
-        let mut toml_error = None;
 
-        let config = match &files.toml {
-            Ok(text) => match parse_workspace_toml(text) {
-                Ok(config) => Some(config),
-                Err(message) => {
-                    toml_error = Some(message);
-                    None
-                }
-            },
-            Err(message) => {
-                toml_error = Some(message.clone());
-                None
-            }
-        };
+        let config = files
+            .toml
+            .clone()
+            .and_then(|text| parse_workspace_toml(&text));
+        let toml_error = config.as_ref().err().cloned();
+        let config = config.ok();
         if let Some(message) = &toml_error {
             errors.push(SettingsIssue::new(
                 SettingsFile::WorkspaceToml,
@@ -769,35 +768,22 @@ impl Settings {
             warnings.extend(config.warnings.iter().cloned());
         }
 
-        let schema_path = root.join(SCHEMA_JSON);
-        let schema = match reuse {
-            Some(schema) => Some(schema),
-            None => match &files.schema {
-                Ok(text) => match serde_json::from_str::<Value>(text) {
-                    Ok(raw) => match Schema::compile(raw, &schema_path) {
-                        Ok(schema) => Some(Arc::new(schema)),
-                        Err(message) => {
-                            errors.push(SettingsIssue::new(SettingsFile::SchemaJson, message));
-                            None
-                        }
-                    },
-                    Err(e) => {
-                        errors.push(SettingsIssue::new(
-                            SettingsFile::SchemaJson,
-                            format!("not valid JSON: {e}"),
-                        ));
-                        None
-                    }
-                },
+        let schema = reuse.or_else(|| {
+            let compiled = files
+                .schema
+                .clone()
+                .and_then(|text| {
+                    serde_json::from_str::<Value>(&text).map_err(|e| format!("not valid JSON: {e}"))
+                })
+                .and_then(|raw| Schema::compile(raw, &root.join(SCHEMA_JSON)));
+            match compiled {
+                Ok(schema) => Some(Arc::new(schema)),
                 Err(message) => {
-                    errors.push(SettingsIssue::new(
-                        SettingsFile::SchemaJson,
-                        message.clone(),
-                    ));
+                    errors.push(SettingsIssue::new(SettingsFile::SchemaJson, message));
                     None
                 }
-            },
-        };
+            }
+        });
 
         let mut roles = Roles::default();
         if let (Some(config), Some(schema)) = (&config, &schema) {
@@ -817,20 +803,14 @@ impl Settings {
         };
         let last_valid = current.clone().or_else(|| previous.last_valid.clone());
         let read_schema = schema.or_else(|| last_valid.as_ref().map(|v| Arc::clone(&v.schema)));
-        let read_roles = match &current {
-            Some(valid) => valid.roles.clone(),
-            None => last_valid
-                .as_ref()
-                .map(|v| v.roles.clone())
-                .unwrap_or_default(),
-        };
 
         Settings {
             format,
             current,
+            // `last_valid` is `current` whenever there is one.
+            roles: roles_of(last_valid.as_ref()),
             last_valid,
             schema: read_schema,
-            roles: read_roles,
             errors,
             warnings,
             toml_text: config.as_ref().and(files.toml.as_ref().ok()).cloned(),
@@ -850,9 +830,6 @@ impl Settings {
     /// The roles reads use. See [`Settings::is_stale`].
     #[must_use]
     pub fn roles(&self) -> &Roles {
-        if self.current.is_none() && self.last_valid.is_none() {
-            return &NO_ROLES;
-        }
         &self.roles
     }
 
@@ -880,6 +857,13 @@ impl Settings {
         self.current.is_some()
     }
 
+    /// The settings writes are checked against, or the refusal naming what is broken.
+    pub(crate) fn writable(&self) -> Result<&Valid, Rejection> {
+        self.current.as_ref().ok_or_else(|| Rejection::Settings {
+            errors: self.errors.clone(),
+        })
+    }
+
     /// Whether reads are using the last valid settings snapshot rather than the files as they
     /// stand — the label a surface should show while [`Settings::errors`] is not empty.
     #[must_use]
@@ -898,6 +882,11 @@ impl Settings {
     }
 }
 
+/// The roles of a valid snapshot; none without one.
+fn roles_of(valid: Option<&Valid>) -> Roles {
+    valid.map(|v| v.roles.clone()).unwrap_or_default()
+}
+
 /// The cross-file checks: every mapped key declared, of a compatible type, no key mapped twice.
 pub(crate) fn check_roles(
     declared: &[(String, String)],
@@ -911,10 +900,7 @@ pub(crate) fn check_roles(
 
     for (name, key) in declared {
         let Some(role) = Role::from_name(name) else {
-            warnings.push(SettingsIssue::new(
-                SettingsFile::WorkspaceToml,
-                format!("unknown role `{name}` is ignored"),
-            ));
+            warnings.push(err(format!("unknown role `{name}` is ignored")));
             continue;
         };
         if let Some(other) = claimed.insert(key.as_str(), name.as_str()) {

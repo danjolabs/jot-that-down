@@ -149,7 +149,7 @@ fn is_relevant_path(path: &Path) -> bool {
     };
     name == crate::settings::WORKSPACE_TOML
         || name == crate::settings::SCHEMA_JSON
-        || (!name.starts_with('.') && name.to_ascii_lowercase().ends_with(".md"))
+        || crate::fs::is_md_name(name)
 }
 
 #[cfg(test)]

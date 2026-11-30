@@ -287,11 +287,8 @@ impl Registry {
             path: path.to_path_buf(),
             message: e.to_string(),
         })?;
+        // `atomic_write` creates the staging directory — here, the registry's own — if it is missing.
         let dir = path.parent().unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(dir).map_err(|source| Error::CreateDir {
-            path: dir.to_path_buf(),
-            source,
-        })?;
         crate::fs::atomic_write(path, dir, text.as_bytes())
     }
 
